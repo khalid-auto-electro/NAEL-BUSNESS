@@ -8,10 +8,32 @@ export default function CustomerCard() {
   const [message, setMessage] = useState('')
   const [status, setStatus] = useState('')
   const [sending, setSending] = useState(false)
+
   const requestedRef = useRef(false)
+  const sendingRef = useRef(false)
+
+  const ensureSession = useCallback(async () => {
+    const { data: sessionData, error: sessionError } =
+      await supabase.auth.getSession()
+
+    if (sessionError) throw sessionError
+
+    if (sessionData.session) return sessionData.session
+
+    const { data, error } =
+      await supabase.auth.signInAnonymously()
+
+    if (error) throw error
+    if (!data.session) {
+      throw new Error('تعذر إنشاء حساب الزبون')
+    }
+
+    return data.session
+  }, [])
 
   const loadCard = useCallback(async () => {
-    const { data, error } = await supabase.rpc('get_my_customer_card')
+    const { data, error } =
+      await supabase.rpc('get_my_customer_card')
 
     if (error) throw error
 
@@ -21,30 +43,21 @@ export default function CustomerCard() {
     } else {
       setCard(null)
       setProgram(null)
+      if (data?.message) setMessage(data.message)
     }
 
     return data
   }, [])
 
   const requestVisit = useCallback(async () => {
-    if (sending) return
+    if (sendingRef.current) return
 
+    sendingRef.current = true
     setSending(true)
     setMessage('')
 
     try {
-      let { data: sessionData, error: sessionError } =
-        await supabase.auth.getSession()
-
-      if (sessionError) throw sessionError
-
-      if (!sessionData.session) {
-        const { data, error } =
-          await supabase.auth.signInAnonymously()
-
-        if (error) throw error
-        sessionData = { session: data.session }
-      }
+      await ensureSession()
 
       const shopToken = new URLSearchParams(
         window.location.search
@@ -62,34 +75,48 @@ export default function CustomerCard() {
       if (error) throw error
 
       if (!data?.success) {
-        throw new Error(data?.message || 'تعذر إرسال طلب الزيارة')
+        throw new Error(
+          data?.message || 'تعذر إرسال طلب الزيارة'
+        )
       }
 
       setStatus(data.status || 'pending')
-      setMessage(data.message || 'تم إرسال طلب الزيارة بنجاح')
+      setMessage(
+        data.message || 'تم إرسال طلب الزيارة بنجاح'
+      )
 
       await loadCard()
     } catch (error) {
       setMessage('❌ ' + (error.message || 'وقع خطأ'))
     } finally {
+      sendingRef.current = false
       setSending(false)
     }
-  }, [loadCard, sending])
+  }, [ensureSession, loadCard])
 
   useEffect(() => {
     let active = true
 
     async function initialize() {
       try {
-        await loadCard()
+        // أولا: تسجيل دخول الزبون
+        await ensureSession()
 
-        if (active && !requestedRef.current) {
+        if (!active) return
+
+        // ثانيا: إرسال طلب الزيارة مرة واحدة
+        if (!requestedRef.current) {
           requestedRef.current = true
           await requestVisit()
         }
+
+        if (!active) return
+
+        // ثالثا: تحميل البطاقة بعد تسجيل الزبون
+        await loadCard()
       } catch (error) {
         if (active) {
-          setMessage('❌ ' + error.message)
+          setMessage('❌ ' + (error.message || 'وقع خطأ'))
         }
       } finally {
         if (active) setLoading(false)
@@ -100,6 +127,7 @@ export default function CustomerCard() {
 
     const interval = setInterval(async () => {
       try {
+        await ensureSession()
         await loadCard()
       } catch (error) {
         console.error('Card refresh error:', error)
@@ -110,7 +138,7 @@ export default function CustomerCard() {
       active = false
       clearInterval(interval)
     }
-  }, [loadCard, requestVisit])
+  }, [ensureSession, requestVisit, loadCard])
 
   const progress = Number(card?.progress || 0)
   const totalVisits = Number(card?.total_visits || 0)
@@ -207,7 +235,7 @@ export default function CustomerCard() {
                   overflow: 'hidden'
                 }}>
                   <div style={{
-                   width: percentage + '%',
+                    width: percentage + '%',
                     height: '100%',
                     background: '#16a34a',
                     borderRadius: 20,
@@ -216,13 +244,9 @@ export default function CustomerCard() {
                 </div>
 
                 <p style={{ textAlign: 'center' }}>
-                 {required > 0 ? (
-  <span>
-    باقي لك {Math.max(0, required - progress)} زيارة باش تاخذ الجائزة
-  </span>
-) : (
-  <span>برنامج الوفاء غير متوفر حالياً</span>
-)}
+                  {required > 0
+                    ? باقي لك ${Math.max(0, required - progress)} زيارة باش تاخذ الجائزة
+                    : 'برنامج الوفاء غير متوفر حالياً'}
                 </p>
 
                 {program?.reward_name && (
@@ -233,7 +257,7 @@ export default function CustomerCard() {
               </>
             ) : (
               <p style={{ textAlign: 'center' }}>
-                ما قدرناش نجيبو البطاقة ديالك. حاول تحدّث الصفحة.
+                {message || 'البطاقة غير متوفرة حالياً'}
               </p>
             )}
 
@@ -241,6 +265,7 @@ export default function CustomerCard() {
               onClick={async () => {
                 setLoading(true)
                 try {
+                  await ensureSession()
                   await loadCard()
                   setMessage('تم تحديث البطاقة')
                 } catch (error) {
@@ -249,7 +274,7 @@ export default function CustomerCard() {
                   setLoading(false)
                 }
               }}
-              disabled={loading}
+              disabled={loading || sending}
               style={{
                 width: '100%',
                 padding: 14,
