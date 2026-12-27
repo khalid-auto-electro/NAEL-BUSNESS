@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
 
 export default function CustomerCard() {
@@ -7,36 +7,52 @@ export default function CustomerCard() {
   const [program, setProgram] = useState(null)
   const [message, setMessage] = useState('')
   const [status, setStatus] = useState('')
+  const [sending, setSending] = useState(false)
+  const requestedRef = useRef(false)
 
   const loadCard = useCallback(async () => {
     const { data, error } = await supabase.rpc('get_my_customer_card')
+
     if (error) throw error
 
     if (data?.success) {
-      setCard(data.card)
-      setProgram(data.program)
+      setCard(data.card || null)
+      setProgram(data.program || null)
     } else {
       setCard(null)
       setProgram(null)
     }
+
     return data
   }, [])
 
   const requestVisit = useCallback(async () => {
+    if (sending) return
+
+    setSending(true)
+    setMessage('')
+
     try {
-      setLoading(true)
-      setMessage('')
+      let { data: sessionData, error: sessionError } =
+        await supabase.auth.getSession()
 
-      let { data: { session } } = await supabase.auth.getSession()
+      if (sessionError) throw sessionError
 
-      if (!session) {
-        const { data, error } = await supabase.auth.signInAnonymously()
+      if (!sessionData.session) {
+        const { data, error } =
+          await supabase.auth.signInAnonymously()
+
         if (error) throw error
-        session = data.session
+        sessionData = { session: data.session }
       }
 
-      const shopToken = new URLSearchParams(window.location.search).get('shop')
-      if (!shopToken) throw new Error('رابط QR ديال المحل غير صحيح')
+      const shopToken = new URLSearchParams(
+        window.location.search
+      ).get('shop')
+
+      if (!shopToken) {
+        throw new Error('رابط المحل غير صحيح')
+      }
 
       const { data, error } = await supabase.rpc(
         'request_shop_visit',
@@ -44,68 +60,97 @@ export default function CustomerCard() {
       )
 
       if (error) throw error
+
       if (!data?.success) {
-        throw new Error(data?.message || 'تعذر تسجيل الطلب')
+        throw new Error(data?.message || 'تعذر إرسال طلب الزيارة')
       }
 
       setStatus(data.status || 'pending')
-      setMessage(data.message || 'طلب الزيارة تسجل، تسنى تأكيد المحل.')
-      await loadCard()
-    } catch (error) {
-      setMessage(error.message || 'وقع خطأ')
-    } finally {
-      setLoading(false)
-    }
-  }, [loadCard])
+      setMessage(data.message || 'تم إرسال طلب الزيارة بنجاح')
 
-  const refreshCard = async () => {
-    try {
-      setLoading(true)
-      setMessage('')
       await loadCard()
-      setMessage('تحدّثات بطاقة الوفاء.')
     } catch (error) {
-      setMessage(error.message || 'تعذر تحديث البطاقة')
+      setMessage('❌ ' + (error.message || 'وقع خطأ'))
     } finally {
-      setLoading(false)
+      setSending(false)
     }
-  }
+  }, [loadCard, sending])
 
   useEffect(() => {
-    requestVisit()
-  }, [requestVisit])
+    let active = true
+
+    async function initialize() {
+      try {
+        await loadCard()
+
+        if (active && !requestedRef.current) {
+          requestedRef.current = true
+          await requestVisit()
+        }
+      } catch (error) {
+        if (active) {
+          setMessage('❌ ' + error.message)
+        }
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+
+    initialize()
+
+    const interval = setInterval(async () => {
+      try {
+        await loadCard()
+      } catch (error) {
+        console.error('Card refresh error:', error)
+      }
+    }, 5000)
+
+    return () => {
+      active = false
+      clearInterval(interval)
+    }
+  }, [loadCard, requestVisit])
 
   const progress = Number(card?.progress || 0)
   const totalVisits = Number(card?.total_visits || 0)
   const required = Number(program?.visits_required || 0)
+
   const percentage = required > 0
     ? Math.min(100, (progress / required) * 100)
     : 0
 
   return (
-    <main style={{
+    <main dir="rtl" style={{
       minHeight: '100vh',
       background: '#f3f6fb',
       padding: 20,
-      fontFamily: 'Arial',
-      direction: 'rtl',
+      fontFamily: 'Arial, sans-serif',
       color: '#172033'
     }}>
       <div style={{
         maxWidth: 450,
         margin: '30px auto',
-        background: 'white',
+        background: '#fff',
         borderRadius: 20,
         padding: 24,
         boxShadow: '0 5px 25px #00000012'
       }}>
-        <h1 style={{ textAlign: 'center', color: '#166534' }}>
+        <h1 style={{
+          textAlign: 'center',
+          color: '#166534'
+        }}>
           NAEL BUSINESS
         </h1>
-        <h2 style={{ textAlign: 'center' }}>بطاقة الوفاء ديالك</h2>
+
+        <h2 style={{ textAlign: 'center' }}>
+          بطاقة الوفاء ديالك
+        </h2>
 
         {loading ? (
-          <p style={{ textAlign: 'center' }}>جاري التحميل...</p>
+          <p style={{ textAlign: 'center' }}>
+            جاري تحميل البطاقة...
+          </p>
         ) : (
           <>
             <div style={{
@@ -117,18 +162,16 @@ export default function CustomerCard() {
             }}>
               <h3>
                 {status === 'pending'
-                  ? '⏳ الزيارة في انتظار التأكيد'
+                  ? '⏳ طلب الزيارة في انتظار التأكيد'
                   : status === 'approved'
-                    ? '✅ الزيارة تأكدات'
-                    : 'حالة الزيارة'}
+                    ? '✅ تمت المصادقة على الزيارة'
+                    : 'مرحبا بك في برنامج الوفاء'}
               </h3>
-              <p>{message}</p>
+              {message && <p>{message}</p>}
             </div>
 
             {card ? (
-              <div>
-                <h3 style={{ textAlign: 'center' }}>تقدم بطاقة الوفاء</h3>
-
+              <>
                 <div style={{
                   display: 'flex',
                   justifyContent: 'space-around',
@@ -136,55 +179,72 @@ export default function CustomerCard() {
                   margin: '20px 0'
                 }}>
                   <div>
-                    <strong style={{ fontSize: 28 }}>{progress}</strong>
+                    <strong style={{ fontSize: 28 }}>
+                      {progress}
+                    </strong>
                     <p>الزيارات الحالية</p>
                   </div>
+
                   <div>
-                    <strong style={{ fontSize: 28 }}>{totalVisits}</strong>
+                    <strong style={{ fontSize: 28 }}>
+                      {totalVisits}
+                    </strong>
                     <p>مجموع الزيارات</p>
                   </div>
+
                   <div>
-                    <strong style={{ fontSize: 28 }}>{required || '—'}</strong>
+                    <strong style={{ fontSize: 28 }}>
+                      {required || '—'}
+                    </strong>
                     <p>الزيارات المطلوبة</p>
                   </div>
                 </div>
 
                 <div style={{
                   height: 14,
-                  background: '#b4c8f0',
+                  background: '#e5e7eb',
                   borderRadius: 20,
                   overflow: 'hidden'
                 }}>
                   <div style={{
-width: `${percentage}%`,                    background: '#16a34a',
+                    width: ${percentage}%,
+                    height: '100%',
+                    background: '#16a34a',
                     borderRadius: 20,
-                    transition: 'width .3s'
+                    transition: 'width .35s'
                   }} />
                 </div>
 
-<p style={{ textAlign: 'center' }}>
-  {required > 0 ? (
-    <span>
-      باقي {Math.max(0, required - progress)} زيارات باش تاخذ الجائزة
-    </span>
-  ) : (
-    <span>برنامج الوفاء غير متوفر حاليا</span>
-  )}
-</p>
+                <p style={{ textAlign: 'center' }}>
+                  {required > 0
+                    ? باقي ${Math.max(0, required - progress)} زيارة باش تاخذ الجائزة
+                    : 'برنامج الوفاء غير متوفر حاليا'}
+                </p>
+
                 {program?.reward_name && (
                   <p style={{ textAlign: 'center' }}>
-                    🎁 المكافأة: {program.reward_name}
+                    🎁 الجائزة: {program.reward_name}
                   </p>
                 )}
-              </div>
+              </>
             ) : (
               <p style={{ textAlign: 'center' }}>
-                بطاقة الوفاء غادي تبان منين تتسجل أول زيارة.
+                ما قدرناش نجيبو البطاقة ديالك. حاول تحدّث الصفحة.
               </p>
             )}
 
             <button
-              onClick={refreshCard}
+              onClick={async () => {
+                setLoading(true)
+                try {
+                  await loadCard()
+                  setMessage('تم تحديث البطاقة')
+                } catch (error) {
+                  setMessage('❌ ' + error.message)
+                } finally {
+                  setLoading(false)
+                }
+              }}
               disabled={loading}
               style={{
                 width: '100%',
@@ -198,7 +258,7 @@ width: `${percentage}%`,                    background: '#16a34a',
                 cursor: 'pointer'
               }}
             >
-              تحديث بطاقة الوفاء
+              تحديث البطاقة
             </button>
           </>
         )}
