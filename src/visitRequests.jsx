@@ -11,13 +11,15 @@ export default function VisitRequests() {
     if (showLoading) setLoading(true)
 
     try {
-      const { data, error } = await supabase.rpc('get_pending_visit_requests')
+      const { data, error } = await supabase.rpc(
+        'get_pending_visit_requests'
+      )
+
       if (error) throw error
 
       setRequests(Array.isArray(data) ? data : [])
-      setMessage('')
     } catch (error) {
-      setMessage('تعذر تحميل الطلبات: ' + error.message)
+      setMessage('خطأ في تحميل الطلبات: ' + error.message)
     } finally {
       setLoading(false)
     }
@@ -25,12 +27,16 @@ export default function VisitRequests() {
 
   useEffect(() => {
     loadRequests(true)
-    const interval = setInterval(() => loadRequests(false), 5000)
+
+    const interval = setInterval(() => {
+      loadRequests(false)
+    }, 5000)
+
     return () => clearInterval(interval)
   }, [loadRequests])
 
   async function handleRequest(requestId, action) {
-    if (processing) return
+    if (processing !== null) return
 
     setProcessing(requestId)
     setMessage('')
@@ -45,19 +51,20 @@ export default function VisitRequests() {
       })
 
       if (error) throw error
-      if (!data?.success) {
-        throw new Error(data?.message || 'تعذر تنفيذ العملية')
+
+      if (data?.success === false) {
+        throw new Error(data.message || 'تعذر معالجة الطلب')
       }
 
       setMessage(
         action === 'approve'
-          ? '✅ تم تأكيد الزيارة بنجاح'
+          ? '✅ تمت الموافقة على الزيارة'
           : 'تم رفض طلب الزيارة'
       )
 
       await loadRequests(false)
     } catch (error) {
-      setMessage('خطأ: ' + error.message)
+      setMessage('❌ ' + error.message)
     } finally {
       setProcessing(null)
     }
@@ -71,7 +78,6 @@ export default function VisitRequests() {
       borderRadius: 16
     }}>
       <h2>🔔 طلبات الزيارات</h2>
-      <p>الطلبات اللي كيتسناو تأكيد المحل.</p>
 
       <button
         onClick={() => loadRequests(true)}
@@ -80,39 +86,49 @@ export default function VisitRequests() {
           padding: 12,
           border: 0,
           borderRadius: 9,
-          background: '#1e293b',
-          color: '#fff'
+          background: '#16a34a',
+          color: '#fff',
+          cursor: 'pointer'
         }}
       >
         تحديث الطلبات
       </button>
 
-      {message && <p style={{ marginTop: 15 }}>{message}</p>}
+      {message && (
+        <p style={{ marginTop: 15 }}>{message}</p>
+      )}
 
       {loading ? (
         <p>جاري تحميل الطلبات...</p>
       ) : requests.length === 0 ? (
-        <p>ما كاين حتى طلب زيارة جديد.</p>
+        <p>ما كاين حتى طلب زيارة جديد دابا.</p>
       ) : (
-        requests.map(item => (
+        requests.map((item) => (
           <article
             key={item.request_id}
             style={{
-              border: '1px solid #e2e8f0',
+              border: '1px solid #ddd',
               borderRadius: 12,
               padding: 15,
               marginTop: 15
             }}
           >
-            <h3>{item.customer_name || 'زبون جديد'}</h3>
+            <h3>{item.customer_name || 'زبون'}</h3>
+
             <p>الهاتف: {item.customer_phone || 'غير متوفر'}</p>
+
             <p>
-              تاريخ الطلب: {item.requested_at
+              تاريخ الطلب:{' '}
+              {item.requested_at
                 ? new Date(item.requested_at).toLocaleString('ar-MA')
                 : 'غير معروف'}
             </p>
 
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{
+              display: 'flex',
+              gap: 10,
+              flexWrap: 'wrap'
+            }}>
               <button
                 disabled={processing !== null}
                 onClick={() => handleRequest(item.request_id, 'approve')}
@@ -124,7 +140,9 @@ export default function VisitRequests() {
                   color: '#fff'
                 }}
               >
-                {processing === item.request_id ? 'جاري التنفيذ...' : 'تأكيد الزيارة'}
+                {processing === item.request_id
+                  ? 'جاري المعالجة...'
+                  : 'تأكيد الزيارة'}
               </button>
 
               <button
