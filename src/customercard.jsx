@@ -207,7 +207,7 @@ export default function CustomerCard() {
                   overflow: 'hidden'
                 }}>
                   <div style={{
-                    width: ${percentage}%,
+                    width: `${percentage}%`,
                     height: '100%',
                     background: '#16a34a',
                     borderRadius: 20,
