@@ -216,9 +216,13 @@ export default function CustomerCard() {
                 </div>
 
                 <p style={{ textAlign: 'center' }}>
-                  {required > 0
-                    ? باقي ${Math.max(0, required - progress)} زيارة باش تاخذ الجائزة
-                    : 'برنامج الوفاء غير متوفر حاليا'}
+                 {required > 0 ? (
+  <span>
+    باقي لك {Math.max(0, required - progress)} زيارة باش تاخذ الجائزة
+  </span>
+) : (
+  <span>برنامج الوفاء غير متوفر حالياً</span>
+)}
                 </p>
 
                 {program?.reward_name && (
