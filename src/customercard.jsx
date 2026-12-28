@@ -68,7 +68,7 @@ export default function CustomerCard() {
       try {
         if (!requestedRef.current) {
           requestedRef.current = true
-          await sendVisitRequest()
+          await requestVisitRequest()
         }
 
         if (active) {
