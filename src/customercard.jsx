@@ -1,235 +1,226 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { supabase } from './supabase'
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { supabase } from './supabase';
 
 export default function CustomerCard() {
-  const [loading, setLoading] = useState(true)
-  const [card, setCard] = useState(null)
-  const [program, setProgram] = useState(null)
-  const [message, setMessage] = useState('جاري إرسال طلب الزيارة...')
-  const [status, setStatus] = useState('')
-  const [error, setError] = useState('')
-  const requestedRef = useRef(false)
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [card, setCard] = useState(null);
+  const [program, setProgram] = useState(null);
+  const [message, setMessage] = useState('');
+  const [requestSent, setRequestSent] = useState(false);
+  const requestedRef = useRef(false);
 
   const loadCard = useCallback(async () => {
-    const { data, error } = await supabase.rpc('get_my_customer_card')
-    if (error) throw error
+    const { data, error } = await supabase.rpc('get_my_customer_card');
+
+    if (error) throw error;
 
     if (data?.success) {
-      setCard(data.card || null)
-      setProgram(data.program || null)
+      setCard(data.card || null);
+      setProgram(data.program || null);
     } else {
-      setCard(null)
-      setProgram(null)
+      setCard(null);
+      setProgram(null);
     }
 
-    return data
-  }, [])
+    return data;
+  }, []);
 
-  const sendVisitRequest = useCallback(async () => {
-    const shopToken = new URLSearchParams(
-      window.location.search
-    ).get('shop')
+  const requestVisit = useCallback(async () => {
+    if (sending) return;
 
-    if (!shopToken) {
-      throw new Error('رابط QR ديال المحل غير صحيح')
+    setSending(true);
+    setMessage('');
+
+    try {
+      const shopToken = new URLSearchParams(
+        window.location.search
+      ).get('shop');
+
+      if (!shopToken) {
+        throw new Error('رابط QR ديال المحل غير صحيح');
+      }
+
+      let { data: sessionData, error: sessionError } =
+        await supabase.auth.getSession();
+
+      if (sessionError) throw sessionError;
+
+      if (!sessionData.session) {
+        const { data, error } =
+          await supabase.auth.signInAnonymously();
+
+        if (error) throw error;
+        if (!data.session) {
+          throw new Error('تعذر إنشاء حساب الزبون');
+        }
+      }
+
+      const { data, error } = await supabase.rpc(
+        'request_shop_visit',
+        { p_shop_token: shopToken }
+      );
+
+      if (error) throw error;
+
+      if (!data?.success) {
+        throw new Error(data?.message || 'لم يتم إرسال الطلب');
+      }
+
+      setRequestSent(true);
+      setMessage('✅ تم إرسال طلب الزيارة. انتظر موافقة المحل.');
+
+      try {
+        await loadCard();
+      } catch (e) {
+        console.error('Card loading:', e);
+      }
+    } catch (error) {
+      setMessage('❌ ' + (error.message || 'وقع خطأ أثناء إرسال الطلب'));
+      requestedRef.current = false;
+    } finally {
+      setSending(false);
     }
-
-    let { data: sessionData, error: sessionError } =
-      await supabase.auth.getSession()
-
-    if (sessionError) throw sessionError
-
-    if (!sessionData.session) {
-      const { data, error } =
-        await supabase.auth.signInAnonymously()
-
-      if (error) throw error
-    }
-
-    const { data, error } = await supabase.rpc(
-      'request_shop_visit',
-      { p_shop_token: shopToken }
-    )
-
-    if (error) throw error
-    if (!data?.success) {
-      throw new Error(data?.message || 'تعذر إرسال طلب الزيارة')
-    }
-
-    setStatus(data.status || 'pending')
-    setMessage(data.message || 'طلب الزيارة تسجل بنجاح')
-    return data
-  }, [])
+  }, [loadCard, sending]);
 
   useEffect(() => {
-    let active = true
+    let active = true;
 
     async function initialize() {
-      try {
-        if (!requestedRef.current) {
-          requestedRef.current = true
-          await requestVisitRequest()
+      setLoading(true);
+
+      if (!requestedRef.current) {
+        requestedRef.current = true;
+        await requestVisit();
+      }
+
+      if (active) {
+        try {
+          await loadCard();
+        } catch (error) {
+          console.error('Card loading:', error);
         }
 
-        if (active) {
-          try {
-            await loadCard()
-          } catch (cardError) {
-            console.error('Card loading error:', cardError)
-          }
-        }
-      } catch (err) {
-        if (active) {
-          setError(err.message || 'وقع خطأ أثناء إرسال الطلب')
-          setMessage('تعذر إرسال طلب الزيارة')
-        }
-      } finally {
-        if (active) setLoading(false)
+        setLoading(false);
       }
     }
 
-    initialize()
-
-    const interval = setInterval(async () => {
-      try {
-        await loadCard()
-      } catch (err) {
-        console.error('Card refresh error:', err)
-      }
-    }, 5000)
+    initialize();
 
     return () => {
-      active = false
-      clearInterval(interval)
-    }
-  }, [sendVisitRequest, loadCard])
+      active = false;
+    };
+  }, [requestVisit, loadCard]);
 
-  const progress = Number(card?.progress || 0)
-  const totalVisits = Number(card?.total_visits || 0)
-  const required = Number(program?.visits_required || 0)
-  const percentage = required > 0
-    ? Math.min(100, (progress / required) * 100)
-    : 0
-
-  async function refreshCard() {
-    setLoading(true)
+  const refreshCard = async () => {
+    setLoading(true);
     try {
-      await loadCard()
-      setError('')
-      setMessage('تم تحديث البطاقة')
-    } catch (err) {
-      setError(err.message)
+      await loadCard();
+      setMessage('تم تحديث البطاقة');
+    } catch (error) {
+      setMessage('❌ ' + error.message);
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
+  };
 
   return (
     <main dir="rtl" style={{
       minHeight: '100vh',
-      background: '#f3f6fb',
-      padding: 20,
+      background: '#f5f7fb',
+      padding: '24px 16px',
       fontFamily: 'Arial, sans-serif',
       color: '#172033'
     }}>
       <div style={{
-        maxWidth: 450,
+        maxWidth: '480px',
         margin: '30px auto',
         background: '#fff',
-        borderRadius: 20,
-        padding: 24,
-        boxShadow: '0 5px 25px #00000012'
+        padding: '25px',
+        borderRadius: '18px',
+        boxShadow: '0 5px 25px rgba(0,0,0,0.07)'
       }}>
-        <h1 style={{ textAlign: 'center', color: '#166534' }}>
-          NAEL BUSINESS
-        </h1>
-
-        <h2 style={{ textAlign: 'center' }}>
-          بطاقة الوفاء ديالك
+        <h2 style={{ textAlign: 'center', marginTop: 0 }}>
+          مرحبا بك في برنامج الوفاء
         </h2>
 
-        <div style={{
-          background: '#f0fdf4',
-          padding: 16,
-          borderRadius: 14,
+        <p style={{
           textAlign: 'center',
-          marginBottom: 20
+          color: '#667085'
         }}>
-          <h3>
-            {status === 'pending'
-              ? '⏳ طلب الزيارة في انتظار تأكيد التاجر'
-              : status === 'approved'
-                ? '✅ تمت المصادقة على الزيارة'
-                : 'مرحبا بك في برنامج الوفاء'}
-          </h3>
-          <p>{message}</p>
-          {error && (
-            <p style={{ color: 'red', overflowWrap: 'anywhere' }}>
-              {error}
-            </p>
-          )}
-        </div>
+          امسح رمز QR وسجل زيارتك عند المحل
+        </p>
 
-        {loading && !card ? (
+        {message && (
+          <div style={{
+            padding: '13px',
+            margin: '18px 0',
+            borderRadius: '10px',
+            background: message.startsWith('❌') ? '#feecec' : '#e8f8ee',
+            color: message.startsWith('❌') ? '#b42318' : '#067647',
+            textAlign: 'center'
+          }}>
+            {message}
+          </div>
+        )}
+
+        {sending && (
+          <p style={{ textAlign: 'center' }}>
+            جاري إرسال طلب الزيارة...
+          </p>
+        )}
+
+        {loading && !sending && (
           <p style={{ textAlign: 'center' }}>
             جاري تحميل البطاقة...
           </p>
-        ) : card ? (
-          <>
-            <div style={{
-              display: 'flex',
-              justifyContent: 'space-around',
-              textAlign: 'center',
-              margin: '20px 0'
-            }}>
-              <div>
-                <strong style={{ fontSize: 28 }}>{progress}</strong>
-                <p>الزيارات الحالية</p>
-              </div>
-              <div>
-                <strong style={{ fontSize: 28 }}>{totalVisits}</strong>
-                <p>مجموع الزيارات</p>
-              </div>
-              <div>
-                <strong style={{ fontSize: 28 }}>{required || '—'}</strong>
-                <p>الزيارات المطلوبة</p>
-              </div>
-            </div>
+        )}
 
-            <div style={{
-              height: 14,
-              background: '#e5e7eb',
-              borderRadius: 20,
-              overflow: 'hidden'
-            }}>
-              <div style={{
-                width: percentage + '%',
-                height: '100%',
-                background: '#16a34a',
-                transition: 'width .35s'
-              }} />
-            </div>
+        {card && (
+          <section style={{
+            background: '#172b4d',
+            color: 'white',
+            padding: '22px',
+            borderRadius: '15px',
+            marginTop: '20px'
+          }}>
+            <h3 style={{ marginTop: 0 }}>بطاقة الوفاء</h3>
 
-            <p style={{ textAlign: 'center' }}>
-  {required > 0 ? (
-    <span>
-      باقي لك {Math.max(0, required - progress)} زيارة باش تاخذ الجائزة
-    </span>
-  ) : (
-    <span>برنامج الوفاء غير متوفر حالياً</span>
-  )}
-</p>
+            <p>
+              عدد الزيارات: {card.total_visits ?? 0}
+            </p>
+
+            <p>
+              التقدم: {card.progress ?? 0}
+              {program?.visits_required
+                ? ` / ${program.visits_required}`
+                : ''}
+            </p>
 
             {program?.reward_name && (
-              <p style={{ textAlign: 'center' }}>
-                🎁 الجائزة: {program.reward_name}
-              </p>
+              <p>المكافأة: {program.reward_name}</p>
             )}
-          </>
-        ) : (
-          <p style={{ textAlign: 'center' }}>
-            البطاقة غادي تبان من بعد تسجيل الزيارة الأولى.
-          </p>
+          </section>
+        )}
+
+        {!requestSent && !sending && (
+          <button
+            onClick={requestVisit}
+            style={{
+              width: '100%',
+              padding: '15px',
+              marginTop: '20px',
+              border: 0,
+              borderRadius: '10px',
+              background: '#1769ff',
+              color: 'white',
+              fontSize: '16px',
+              fontWeight: 'bold',
+              cursor: 'pointer'
+            }}
+          >
+            إرسال طلب الزيارة
+          </button>
         )}
 
         <button
@@ -237,13 +228,13 @@ export default function CustomerCard() {
           disabled={loading}
           style={{
             width: '100%',
-            padding: 14,
-            marginTop: 20,
-            border: 0,
-            borderRadius: 10,
-            background: '#166534',
-            color: 'white',
-            fontSize: 16,
+            padding: '14px',
+            marginTop: '12px',
+            border: '1px solid #d0d5dd',
+            borderRadius: '10px',
+            background: 'white',
+            color: '#172033',
+            fontSize: '15px',
             cursor: 'pointer'
           }}
         >
@@ -251,5 +242,5 @@ export default function CustomerCard() {
         </button>
       </div>
     </main>
-  )
+  );
 }
