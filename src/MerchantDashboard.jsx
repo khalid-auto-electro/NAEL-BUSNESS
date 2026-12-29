@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from './supabase'
 import ShopQR from './shopQR.jsx'
 import VisitRequests from './visitRequests.jsx'
+import EnableNotifications from './EnableNotifications.jsx'
 
 function getSubscriptionInfo(shop) {
   if (!shop?.subscription_expires_at) {
@@ -30,12 +31,6 @@ export default function MerchantDashboard({ onLogout }) {
   const [message, setMessage] = useState('')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState('home')
-  const [now, setNow] = useState(Date.now())
-
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60000)
-    return () => clearInterval(timer)
-  }, [])
 
   async function loadDashboard() {
     setLoading(true)
@@ -283,9 +278,7 @@ export default function MerchantDashboard({ onLogout }) {
         <strong style={{ color: '#166534' }}>
           🟢 الاشتراك نشط
         </strong>
-        <p>
-          الأيام المتبقية: {subscription.days} يوم
-        </p>
+        <p>الأيام المتبقية: {subscription.days} يوم</p>
         <p>
           تاريخ الانتهاء:
           {' '}
@@ -296,6 +289,10 @@ export default function MerchantDashboard({ onLogout }) {
             ⚠️ اقترب موعد انتهاء الاشتراك. تواصل مع مسؤول المنصة للتجديد.
           </p>
         )}
+      </section>
+
+      <section style={{ marginTop: 14 }}>
+        <EnableNotifications role="merchant" shopId={shop.id} />
       </section>
 
       <nav style={{
