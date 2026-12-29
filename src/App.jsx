@@ -5,6 +5,7 @@ import Customers from './customers.jsx'
 import CustomerCard from './customercard.jsx'
 import ShopQR from './shopQR.jsx'
 import MerchantDashboard from './MerchantDashboard.jsx'
+import EnableNotifications from './EnableNotifications.jsx'
 
 function normalizePhone(value) {
   return String(value || '').replace(/[\s()+.-]/g, '')
@@ -361,7 +362,6 @@ export default function App() {
     }
   }
 
-  // تفعيل أو تجديد الاشتراك لمدة 30 يوم
   async function toggleShopAccess(shop) {
     setLoading(true)
     setMessage('')
@@ -731,6 +731,16 @@ export default function App() {
         <button onClick={() => setPage('loyalty')}>⭐ برامج الولاء</button>
         <button onClick={() => setPage('customers')}>👥 الزبائن</button>
         <button onClick={refreshData}>🔄 تحديث البيانات</button>
+
+        <div style={{
+          margin: '15px 0',
+          padding: 12,
+          borderRadius: 10,
+          background: 'rgba(255,255,255,0.08)'
+        }}>
+          <EnableNotifications role="admin" />
+        </div>
+
         <button onClick={logout}>🚪 تسجيل الخروج</button>
       </aside>
 
