@@ -157,6 +157,7 @@ export default function MerchantDashboard({ onLogout }) {
       fontFamily: 'Arial, sans-serif',
       boxSizing: 'border-box'
     }}>
+      <GlobalVisitNotifications />
       {/* إشعارات طلبات الزيارة في جميع الصفحات */}
       <GlobalVisitNotifications />
 
