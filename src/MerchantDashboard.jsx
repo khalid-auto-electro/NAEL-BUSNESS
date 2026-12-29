@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from './supabase'
 import ShopQR from './shopQR.jsx'
 import VisitRequests from './visitRequests.jsx'
+import GlobalVisitNotifications from './GlobalVisitNotifications.jsx'
 
 const C = {
   bg: '#160d09',
@@ -156,6 +157,9 @@ export default function MerchantDashboard({ onLogout }) {
       fontFamily: 'Arial, sans-serif',
       boxSizing: 'border-box'
     }}>
+      {/* إشعارات طلبات الزيارة في جميع الصفحات */}
+      <GlobalVisitNotifications />
+
       <style>{`
         * { box-sizing: border-box; }
         .coffee-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
