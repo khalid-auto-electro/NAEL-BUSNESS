@@ -299,7 +299,7 @@ export default function CustomerCard() {
                   const done = index < progress;
                   return (
                     <div className={'nael-cup ' + (done ? 'done' : '')} key={index}>
-                      <span className="emoji">{done ? '☕' : '🥤'}</span>
+                      <span className="emoji" style={{opacity: done ? 1 : 0.35}}>☕</span>
                       <small>{index + 1}</small>
                     </div>
                   );
