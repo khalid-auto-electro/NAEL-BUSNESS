@@ -6,13 +6,24 @@ import CustomerCard from './customercard.jsx'
 import ShopQR from './shopQR.jsx'
 import MerchantDashboard from './MerchantDashboard.jsx'
 
-// تحويل رقم الهاتف إلى نفس البريد الداخلي المستعمل في clever-worker
 function normalizePhone(value) {
   return String(value || '').replace(/[\s()+.-]/g, '')
 }
 
 function merchantEmail(phone) {
-  return "merchant-" + normalizePhone(phone) + "@naelbusiness.invalid"
+  return 'merchant-' + normalizePhone(phone) + '@naelbusiness.invalid'
+}
+
+function subscriptionActive(shop) {
+  return Boolean(
+    shop.subscription_expires_at &&
+    new Date(shop.subscription_expires_at).getTime() > Date.now()
+  )
+}
+
+function formatDate(value) {
+  if (!value) return 'غير مفعل'
+  return new Date(value).toLocaleString('fr-MA')
 }
 
 export default function App() {
@@ -51,7 +62,6 @@ export default function App() {
     window.location.search
   ).get('shop')
 
-  // AUTH SESSION
   useEffect(() => {
     let active = true
 
@@ -85,7 +95,6 @@ export default function App() {
     }
   }, [])
 
-  // DETERMINE USER ROLE
   useEffect(() => {
     let active = true
 
@@ -124,9 +133,7 @@ export default function App() {
         if (memberError) throw memberError
 
         if (memberships?.length) {
-          const membership = memberships[0]
-
-          if (membership.role !== 'merchant') {
+          if (memberships[0].role !== 'merchant') {
             throw new Error('نوع الحساب غير مدعوم')
           }
 
@@ -152,7 +159,6 @@ export default function App() {
     }
   }, [session])
 
-  // FIRST LOGIN: CHANGE MERCHANT PASSWORD
   async function changeMerchantPassword(e) {
     e.preventDefault()
     setLoading(true)
@@ -203,7 +209,6 @@ export default function App() {
     }
   }
 
-  // LOAD ADMIN DATA
   async function loadShops() {
     const { data, error } = await supabase
       .from('shops')
@@ -241,7 +246,6 @@ export default function App() {
     if (role === 'admin') refreshData()
   }, [role])
 
-  // LOGOUT
   async function logout() {
     setLoading(true)
 
@@ -263,7 +267,6 @@ export default function App() {
     }
   }
 
-  // SHOP FORM
   function resetShopForm() {
     setShopName('')
     setShopPhone('')
@@ -358,30 +361,24 @@ export default function App() {
     }
   }
 
-  // SHOP ACCESS
+  // تفعيل أو تجديد الاشتراك لمدة 30 يوم
   async function toggleShopAccess(shop) {
     setLoading(true)
     setMessage('')
 
     try {
-      const { data, error } = await supabase
-        .from('shops')
-        .update({
-          access_enabled: !shop.access_enabled
-        })
-        .eq('id', shop.id)
-        .select('id, access_enabled')
-        .maybeSingle()
+      const { data, error } = await supabase.rpc(
+        'admin_renew_shop_subscription',
+        { p_shop_id: shop.id }
+      )
 
       if (error) throw error
-      if (!data) throw new Error('تحقق من صلاحيات Supabase')
 
       await loadShops()
 
       setMessage(
-        data.access_enabled
-          ? 'تم تفعيل الدخول ✓'
-          : 'تم إيقاف الدخول'
+        'تم تفعيل الاشتراك لمدة 30 يوم بنجاح ✓\n' +
+        'تاريخ الانتهاء: ' + formatDate(data)
       )
     } catch (error) {
       setMessage(error.message)
@@ -390,7 +387,6 @@ export default function App() {
     }
   }
 
-  // CREATE MERCHANT
   async function createMerchant(e) {
     e.preventDefault()
     setLoading(true)
@@ -438,7 +434,6 @@ export default function App() {
     }
   }
 
-  // DELETE SHOP
   async function deleteShop(shop) {
     const confirmed = window.confirm(
       'واش متأكد بغيتي تحذف المحل ' +
@@ -475,7 +470,6 @@ export default function App() {
     }
   }
 
-  // LOYALTY PROGRAM
   function selectProgram(shopId) {
     setSelectedShop(shopId)
 
@@ -545,12 +539,10 @@ export default function App() {
     }
   }
 
-  // CUSTOMER PUBLIC PAGE
   if (customerShopToken) {
     return <CustomerCard />
   }
 
-  // LOADING
   if (authLoading) {
     return (
       <main dir="rtl" style={{ padding: 30 }}>
@@ -560,7 +552,6 @@ export default function App() {
     )
   }
 
-  // LOGIN
   if (!session) {
     return (
       <main
@@ -645,7 +636,6 @@ export default function App() {
     )
   }
 
-  // UNAUTHORIZED
   if (role === 'unauthorized' || !role) {
     return (
       <main dir="rtl" style={{ padding: 30 }}>
@@ -656,7 +646,6 @@ export default function App() {
     )
   }
 
-  // MERCHANT FIRST LOGIN
   if (
     role === 'merchant' &&
     session.user.user_metadata?.must_change_password === true
@@ -712,23 +701,17 @@ export default function App() {
           </p>
         )}
 
-        <button
-          type="button"
-          onClick={logout}
-          style={{ marginTop: 12 }}
-        >
+        <button type="button" onClick={logout} style={{ marginTop: 12 }}>
           تسجيل الخروج
         </button>
       </main>
     )
   }
 
-  // MERCHANT DASHBOARD
   if (role === 'merchant') {
     return <MerchantDashboard onLogout={logout} />
   }
 
-  // ADMIN DASHBOARD
   return (
     <div className="app" dir="rtl">
       <aside className="sidebar">
@@ -767,8 +750,8 @@ export default function App() {
                 <h1>{programs.length}</h1>
               </div>
               <div className="shop-card">
-                <h3>المحلات المفعلة</h3>
-                <h1>{shops.filter(s => s.access_enabled).length}</h1>
+                <h3>المحلات باشتراك نشط</h3>
+                <h1>{shops.filter(subscriptionActive).length}</h1>
               </div>
             </div>
           </>
@@ -813,15 +796,33 @@ export default function App() {
                 <ShopQR shop={shop} />
 
                 <p>
-                  {shop.access_enabled ? '🟢 الدخول مفعل' : '🔴 الدخول متوقف'}
+                  الاشتراك:
+                  {subscriptionActive(shop)
+                    ? ' 🟢 نشط'
+                    : ' 🔴 غير نشط أو منتهي'}
                 </p>
 
-                <button onClick={() => startEditing(shop)}>تعديل المحل</button>
+                <p>
+                  تاريخ بداية الاشتراك:
+                  {' '}{formatDate(shop.subscription_started_at)}
+                </p>
+
+                <p>
+                  تاريخ انتهاء الاشتراك:
+                  {' '}{formatDate(shop.subscription_expires_at)}
+                </p>
+
+                <button onClick={() => startEditing(shop)}>
+                  تعديل المحل
+                </button>
+
                 <button
                   disabled={loading}
                   onClick={() => toggleShopAccess(shop)}
                 >
-                  {shop.access_enabled ? 'تعطيل الدخول' : 'تفعيل الدخول'}
+                  {subscriptionActive(shop)
+                    ? 'تجديد الاشتراك 30 يوم'
+                    : 'تفعيل الاشتراك 30 يوم'}
                 </button>
               </div>
             ))}
