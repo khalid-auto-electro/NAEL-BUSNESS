@@ -30,7 +30,7 @@ export default function VisitRequests() {
 
     const interval = setInterval(() => {
       loadRequests(false)
-    }, 5000)
+    }, 1000)
 
     return () => clearInterval(interval)
   }, [loadRequests])
